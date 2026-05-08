@@ -39,6 +39,8 @@ WAYPOINTS = {
     "box_slot_3": [-1.395973, -2.245907, -1.389809, -1.102332, 1.561009, 0.159024],
     "box_slot_4": [-1.48382, -2.156347, -1.626971, -0.967348, 1.5041, 0.077176],
     "box_pick": [-1.40531, -2.067878, -1.461268, -1.191433, 1.5417, 0.181892],
+    "ok_drop": [-1.40531, -2.067878, -1.461268, -1.191433, 1.5417, 0.181892],
+    "nok_drop": [-1.40531, -2.067878, -1.461268, -1.191433, 1.5417, 0.181892],
     "box_ok_drop": [-0.771223, -1.400149, -2.299593, -1.034957, 1.498219, 0.703797],
 
 
@@ -100,34 +102,34 @@ class CobotController:
     def _estimate_move_time(self, joints, base=3.0):
         return base
 
-    def _wait_for_move_done(self, timeout=15.0):
+    def _wait_for_move_done(self, timeout=15.0, base=3.0):
         """
         Poll robot every 0.2s until it stops moving.
         Checks joint velocity via port 30003.
         """
-    import struct
-    start = time.time()
-    try:
-        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        sock.settimeout(2.0)
-        sock.connect((ROBOT_IP, 30003))
-        while time.time() - start < timeout:
-            try:
-                data = sock.recv(1116)
-                if len(data) >= 300:
-                    # Joint velocities at offset 300 (6 doubles)
-                    velocities = [
-                        abs(struct.unpack_from("!d", data, 300 + i*8)[0])
-                        for i in range(6)
-                    ]
-                    if max(velocities) < 0.01:  # robot stopped
-                        break
-            except:
-                pass
-            time.sleep(0.2)
-        sock.close()
-    except:
-        time.sleep(base)  # fallback to fixed wait
+        import struct
+        start = time.time()
+        try:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            sock.settimeout(2.0)
+            sock.connect((ROBOT_IP, 30003))
+            while time.time() - start < timeout:
+                try:
+                    data = sock.recv(1116)
+                    if len(data) >= 300:
+                        # Joint velocities at offset 300 (6 doubles)
+                        velocities = [
+                            abs(struct.unpack_from("!d", data, 300 + i*8)[0])
+                            for i in range(6)
+                        ]
+                        if max(velocities) < 0.01:  # robot stopped
+                            break
+                except:
+                    pass
+                time.sleep(0.2)
+            sock.close()
+        except:
+            time.sleep(base)  # fallback to fixed wait
 
     # ──────────────── Gripper (Robotiq 2F-85) ────────────────
 
@@ -147,23 +149,40 @@ class CobotController:
         """Fully open gripper."""
         self._gripper_send("SET POS 0")
         time.sleep(1.0)
+        print("gripper_open")
 
     def gripper_close(self):
         """Close gripper to grasp a part (position 200 = ~half close, adjust as needed)."""
-        self._gripper_send("SET POS 200")
+        self._gripper_send("SET POS 100")
         time.sleep(1.0)
+        print("griper_close")
 
     def gripper_close_box(self):
         """Wider grip for picking the assembled box."""
-        self._gripper_send("SET POS 150")
+        self._gripper_send("SET POS 50")
         time.sleep(1.0)
+        print("griper_close_box")
 
     # ──────────────── High-level cobot actions ────────────────
 
     def go_home(self):
         logging.info("Moving to home position.")
         self._movej(WAYPOINTS["home"])
+    def move_to_pick_part1(self):
+        logging.info("Moving to part 1 pick position.")
+        self._movej(WAYPOINTS["part_1_pick"])
 
+    def move_to_ok_drop(self):
+        logging.info("Moving to OK drop position.")
+        self._movej(WAYPOINTS["ok_drop"])
+        self.gripper_open()
+        time.sleep(0.3)
+
+    def move_to_nok_drop(self):
+        logging.info("Moving to NOK drop position.")
+        self._movej(WAYPOINTS["nok_drop"])
+        self.gripper_open()
+        time.sleep(0.3)
     def pick_part(self, part_index: int):
         """
         Pick the part at the given slot (0-based index).

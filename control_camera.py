@@ -126,7 +126,7 @@ class ControlCamera:
         Returns the gesture string or GESTURE_NONE on timeout.
         """
         self.reset_gesture()
-        deadline = time.time() + timeout
+        deadline = time.time() + timeout if timeout is not None else None
         logging.info(f"Waiting for gesture (accepted: {accepted or 'any'})...")
         while time.time() < deadline:
             g = self.get_gesture()
