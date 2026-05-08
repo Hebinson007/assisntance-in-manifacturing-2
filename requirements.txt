@@ -1,0 +1,7 @@
+# requirements.txt
+# Install with: pip install -r requirements.txt
+
+opencv-python>=4.8.0
+mediapipe>=0.10.0
+numpy>=1.24.0
+ultralytics>=8.0.0      # YOLOv8 — only needed when USE_YOLO=True in process_camera.py
