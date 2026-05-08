@@ -28,7 +28,7 @@ logging.basicConfig(level=logging.INFO, format="[CONTROL CAM] %(message)s")
 # ──────────────────────────────────────────────
 # CONFIGURATION
 # ──────────────────────────────────────────────
-CAMERA_INDEX      = 1
+CAMERA_INDEX      = 0
 CONFIDENCE_FRAMES = 20    # Consecutive frames needed to confirm a gesture
 
 # Gesture constants
@@ -80,11 +80,13 @@ class ControlCamera:
 
         self._pending_gesture = GESTURE_NONE
         self._pending_count   = 0
+        self._display_frame   = None
+        self._frame_lock      = threading.Lock()
 
     # ──────────────── Lifecycle ────────────────
 
     def start(self):
-        self.cap = cv2.VideoCapture(CAMERA_INDEX, cv2.CAP_DSHOW)
+        self.cap = cv2.VideoCapture(CAMERA_INDEX)
         if not self.cap.isOpened():
             raise RuntimeError(f"Cannot open control camera at index {CAMERA_INDEX}")
         self.cap.set(cv2.CAP_PROP_FRAME_WIDTH,  640)
@@ -96,6 +98,8 @@ class ControlCamera:
             min_detection_confidence=0.7,
             min_tracking_confidence=0.6,
         )
+        cv2.namedWindow("Control Camera — Operator Gesture", cv2.WINDOW_NORMAL)
+        cv2.resizeWindow("Control Camera — Operator Gesture", 640, 480)
         self._running = True
         self._thread  = threading.Thread(target=self._run_loop, daemon=True)
         self._thread.start()
@@ -165,24 +169,29 @@ class ControlCamera:
                     self.mp_draw.draw_landmarks(
                         frame, hand_landmarks, self.mp_hands.HAND_CONNECTIONS)
 
-                    # First check for thumbs up / thumbs down
                     thumb_gesture = self._classify_thumb(hand_landmarks)
                     if thumb_gesture != GESTURE_NONE:
                         raw_gesture  = thumb_gesture
                         finger_count = -1
                     else:
-                        # Fall back to finger counting
                         finger_count = self._count_fingers(hand_landmarks)
                         raw_gesture  = self._fingers_to_gesture(finger_count)
 
             self._update_confirmed_gesture(raw_gesture)
             self._draw_overlay(frame, finger_count)
-            cv2.imshow("Control Camera — Operator Gesture", frame)
-            if cv2.waitKey(1) & 0xFF == ord("q"):
-                self._running = False
-                break
+            with self._frame_lock:
+                self._display_frame = frame
 
-        cv2.destroyAllWindows()
+    def show(self) -> bool:
+        """Call from the main thread each loop tick. Returns False when user presses Q."""
+        with self._frame_lock:
+            frame = self._display_frame
+        if frame is not None:
+            cv2.imshow("Control Camera — Operator Gesture", frame)
+        if cv2.waitKey(1) & 0xFF == ord("q"):
+            self._running = False
+            return False
+        return True
 
     # ──────────────── Thumb gesture (OK / NG) ────────────────
 
@@ -309,12 +318,11 @@ if __name__ == "__main__":
     print("  5 fingers   = STOP")
     print("\nPress Q on camera window to quit.\n")
     try:
-        while True:
+        while cam.show():
             gesture = cam.get_gesture()
             if gesture != GESTURE_NONE:
                 print(f">>> Confirmed gesture: {gesture}")
                 cam.reset_gesture()
-            time.sleep(0.1)
     except KeyboardInterrupt:
         pass
     finally:
